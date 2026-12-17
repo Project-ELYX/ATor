@@ -35,7 +35,9 @@ jobs:
 
       # 4 - Regenerate the JSON; read CSV from num 3, carry forward prev_seeders from the existing JSON for change tracking, write fresh swarm_triage.json with updated stats and timestamp.
       - name: Generate JSON
-        run: python3 generate_json.py swarm_triage.csv
+        run: |
+          python3 generate_json.py swarm_triage.csv
+          cp swarm_triage.json web/
 
       # 5 - Commit and push the updated data. if there ARE changes, commit. If nothing changed, skip.
       # Now pushes to seperate branch so they don't clutter main. Credits to the author of issue #4.
@@ -46,9 +48,9 @@ jobs:
 
           git fetch origin data 2>/dev/null && git checkout data || git checkout --orphan data
 
-          git checkout main -- swarm_triage.json swarm_triage.csv
+          git checkout main -- swarm_triage.json swarm_triage.csv web/
 
-          git add swarm_triage.json swarm_triage.csv
+          git add swarm_triage.json swarm_triage.csv web/
           if ! git diff --cached --quiet; then
             git commit -m "auto-scrape: update swarm data $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             git push origin data
