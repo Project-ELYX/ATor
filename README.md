@@ -1,6 +1,6 @@
 # ATor — AA Torrent Swarm Triage
 
-**Live dashboard:** [https://Project-ELYX.github.io/ATor/](https://Project-ELYX.github.io/ATor/)
+**Live dashboard:** [https://Project-ELYX.github.io/ATor/web](https://Project-ELYX.github.io/ATor/web)
 
 Anna's Archive was taken down on December 16, 2026 by enforcement action. This tool tracks the health of the torrent swarm that holds the archive's data — 25,386 torrents spanning 167 million files.
 
@@ -74,7 +74,7 @@ sqlite3 anna_index.db "SELECT * FROM records_fts WHERE records_fts MATCH 'neuros
 
 ## How to help seed
 
-1. Open the [dashboard](https://Project-ELYX.github.io/ATor/)
+1. Open the [dashboard](https://Project-ELYX.github.io/ATor/web)
 2. Filter by "Dead" or "Critical"
 3. Find a torrent that fits your available disk space
 4. Click "copy" to grab the magnet link
