@@ -216,6 +216,8 @@ def summarize(rows):
         sizes = [r["data_size_gb"] or 0 for r in scraped if r["danger"] == level]
         stats[level] = len(sizes)
         stats[level + "_tb"] = round(sum(sizes) / 1024, 1)
+    # Share at 5 seeders or fewer, read from history.jsonl by the README badge
+    stats["at_risk_pct"] = round(100 * (len(scraped) - stats["healthy"]) / max(len(scraped), 1))
     return stats
 
 
