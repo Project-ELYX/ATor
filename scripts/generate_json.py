@@ -3,8 +3,10 @@
 
 import csv
 import json
+import os
 import random
 import sys
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -135,6 +137,19 @@ def trend(old, new):
     return "recovering" if delta <= 2 else "rallying"
 
 
+def atomic_write_json(path, payload):
+    """Write JSON to a sibling temp file and replace the target atomically."""
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def update_history(rows, history_path):
     """
     Keep three days of snapshots and calculate the trend for each torrent.
@@ -149,15 +164,27 @@ def update_history(rows, history_path):
     if history_path.exists():
         try:
             with history_path.open(encoding="utf-8") as f:
-                history = json.load(f)
-        except (OSError, ValueError):
+                loaded = json.load(f)
+            if isinstance(loaded, dict) and isinstance(loaded.get("snapshots"), list):
+                history = loaded
+            else:
+                print(f"Warning: unexpected schema in {history_path}, resetting", file=sys.stderr)
+        except (OSError, ValueError) as exc:
+            print(f"Warning: failed to read {history_path}: {exc}", file=sys.stderr)
             history = {"snapshots": []}
 
     # Trim snapshots older than 3 days
-    history["snapshots"] = [
-        s for s in history["snapshots"]
-        if datetime.fromisoformat(s["time"].replace("Z", "+00:00")).timestamp() > cutoff
-    ]
+    kept = []
+    for s in history["snapshots"]:
+        if not isinstance(s, dict) or not isinstance(s.get("time"), str) or not isinstance(s.get("data"), dict):
+            continue
+        try:
+            ts = datetime.fromisoformat(s["time"].replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        if ts > cutoff:
+            kept.append(s)
+    history["snapshots"] = kept
 
     # Append current scrape
     current_snap = {r["btih"]: r["live_seeders"] for r in rows if r["live_seeders"] >= 0}
@@ -168,8 +195,7 @@ def update_history(rows, history_path):
         h = r["btih"]
         r["trend"] = trend(oldest.get(h), current_snap.get(h))
 
-    with history_path.open("w", encoding="utf-8") as f:
-        json.dump(history, f)
+    atomic_write_json(history_path, history)
     print(f"Torrent history: {len(history['snapshots'])} snapshots, {len(current_snap)} torrents tracked")
 
 
@@ -237,8 +263,7 @@ def main():
     score_rows(rows)
     stats = summarize(rows)
 
-    with out_path.open("w", encoding="utf-8") as f:
-        json.dump({"rows": rows, "stats": stats}, f)
+    atomic_write_json(out_path, {"rows": rows, "stats": stats})
 
     print(f"Written: {out_path}")
     print(f"  {stats['total']} torrents — {stats['dead']} dead ({stats['dead_tb']} TB), "
