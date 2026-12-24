@@ -233,6 +233,7 @@ def build_rows(torrents, results, found):
             ),
             "aa_was_seeding": t.get("aa_currently_seeding", False),
             "obsolete": t.get("obsolete", False),
+            "embargo": t.get("embargo", False),
         }
 
         if not live:

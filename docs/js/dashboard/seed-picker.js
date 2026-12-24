@@ -26,6 +26,8 @@ function pickFilters() {
   const list = [];
   if (val('f-source')) list.push(val('f-source'));
   if (val('f-type')) list.push(val('f-type') + ' only');
+  const embargo = { hide: 'no embargoed', only: 'embargoed only' }[val('f-embargo')];
+  if (embargo) list.push(embargo);
   if (val('f-min') || val('f-max')) list.push(range(val('f-min'), val('f-max'), ' GB'));
   if (val('f-anna-min') || val('f-anna-max')) list.push('score ' + range(val('f-anna-min'), val('f-anna-max'), ''));
   if (val('f-search')) list.push('"' + val('f-search') + '"');

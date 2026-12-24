@@ -99,6 +99,8 @@ td [class*="badge-"][class*="ing"]::before, .badge-trend-stable::before, .badge-
 /* swarm: tinted tags, so the column never looks like Trend column */
 td .badge-supply, td .badge-fragment, td .badge-stable, td .badge-gone { padding: 1px 8px; border-radius: 3px; color: var(--s); background: color-mix(in srgb, var(--s) 15%, transparent); }
 .badge-supply { --s: #ecc94f; } .badge-fragment { --s: #b08cff; } .badge-stable { --s: #45b5c9; } .badge-gone { --s: var(--text2); }
+/* embargo: a catalogue flag that sits beside the danger badge */
+td .badge-embargo { padding: 1px 6px; margin-left: 6px; border-radius: 3px; color: var(--orange); background: color-mix(in srgb, var(--orange) 15%, transparent); }
 
 /* magnet button */
 .mag { background: var(--bg3); border: 1px solid var(--border); color: var(--accent-text); min-height: 26px; padding: 0 12px; border-radius: 4px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; }

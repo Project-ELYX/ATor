@@ -54,6 +54,7 @@ function render() {
   const danger = document.getElementById('f-danger').value;
   const source = document.getElementById('f-source').value;
   const type = document.getElementById('f-type').value;
+  const embargo = document.getElementById('f-embargo').value;
   const minGB = parseFloat(document.getElementById('f-min').value) || 0;
   const maxGB = parseFloat(document.getElementById('f-max').value) || Infinity;
   const annaMin = parseFloat(document.getElementById('f-anna-min').value);
@@ -71,6 +72,8 @@ function render() {
     if (source && r.source !== source) return false;
     if (type === 'content' && r.is_metadata) return false;
     if (type === 'metadata' && !r.is_metadata) return false;
+    if (embargo === 'hide' && r.embargo) return false;
+    if (embargo === 'only' && !r.embargo) return false;
     if (r.data_size_gb < minGB || r.data_size_gb > maxGB) return false;
     if (hasAnnaMin && (r.anna_score < 0 || r.anna_score < annaMin)) return false;
     if (hasAnnaMax && (r.anna_score < 0 || r.anna_score > annaMax)) return false;
@@ -169,9 +172,12 @@ function renderPage() {
     var swarmLabel = { fragment: 'fragments', 'supply-limited': 'need seeds', stable: 'stable', gone: 'gone' }[r.swarm_state] || '\u2014';
     var trendBadge = { hemorrhaging: 'badge-hemorrhaging', bleeding: 'badge-bleeding', stable: 'badge-trend-stable', recovering: 'badge-recovering', rallying: 'badge-rallying', 'new': 'badge-trend-new' }[r.trend] || '';
     var trendLabel = r.trend || '\u2014';
+    var embargoBadge = r.embargo
+      ? ' <span class="badge badge-embargo" title="Embargoed: Anna\'s Archive seeded this release very slowly at first and planned to lift that within a year. A full copy may not be available in the swarm.">embargo</span>'
+      : '';
     var seeded = !mySeedHide && mySeedSet.size > 0 && mySeedSet.has(r.btih);
     h += '<tr class="danger-' + r.danger + (seeded ? ' seeded' : '') + '">' +
-      '<td data-l="Status"><span class="badge badge-' + r.danger + '">' + r.danger + '</span></td>' +
+      '<td data-l="Status"><span class="badge badge-' + r.danger + '">' + r.danger + '</span>' + embargoBadge + '</td>' +
       '<td data-l="Seeders">' + (r.live_seeders >= 0 ? r.live_seeders : '\u2014') + '</td>' +
       '<td data-l="Change">' + chgHtml + '</td>' +
       '<td data-l="Trend"><span class="badge ' + trendBadge + '">' + trendLabel + '</span></td>' +
@@ -238,7 +244,7 @@ function exportMagnets() {
 }
 
 function exportCSV() {
-  const cols = ['btih', 'danger', 'live_seeders', 'prev_seeders', 'trend', 'live_leechers', 'old_seeders', 'data_size_gb', 'anna_score', 'source', 'name', 'magnet'];
+  const cols = ['btih', 'danger', 'live_seeders', 'prev_seeders', 'trend', 'live_leechers', 'old_seeders', 'data_size_gb', 'anna_score', 'source', 'name', 'magnet', 'embargo'];
   let c = cols.join(',') + '\n';
   filtered.forEach(r => {
     c += cols.map(k => { let v = r[k]; return typeof v === 'string' && (v.includes(',') || v.includes('"')) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',') + '\n';
@@ -266,7 +272,7 @@ document.getElementById('export-csv-btn').addEventListener('click', exportCSV);
 ['f-search', 'f-min', 'f-max', 'f-anna-min', 'f-anna-max'].forEach(function(id) {
   document.getElementById(id).addEventListener('input', refilter);
 });
-['f-danger', 'f-source', 'f-type'].forEach(function(id) {
+['f-danger', 'f-source', 'f-type', 'f-embargo'].forEach(function(id) {
   document.getElementById(id).addEventListener('change', refilter);
 });
 

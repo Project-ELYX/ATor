@@ -75,6 +75,7 @@ def dashboard_row(r):
         "magnet": r["magnet_link"],
         "aa_seeding": r["aa_was_seeding"] == "True" if r["aa_was_seeding"] else None,
         "obsolete": r.get("obsolete", "False") == "True",
+        "embargo": r.get("embargo", "False") == "True",
     }
 
 
