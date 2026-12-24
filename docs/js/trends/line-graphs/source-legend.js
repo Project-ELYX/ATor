@@ -10,15 +10,17 @@ var LEGEND_MARKS = {
 
 function legendIcon(ds) {
   var dash = ds.borderDash.length ? ' stroke-dasharray="4 3"' : '';
-  return '<svg width="30" height="16" viewBox="0 0 30 16" aria-hidden="true" stroke="' + ds.lineColor + '" stroke-width="2" fill="' + (ds.hollow ? '#0e0c14' : ds.lineColor) + '">' +
-    '<path d="M0 8 H30"' + dash + '/>' + LEGEND_MARKS[ds.pointStyle] + '</svg>';
+  var color = esc(ds.lineColor);
+  var mark = LEGEND_MARKS[ds.pointStyle] || LEGEND_MARKS.circle;
+  return '<svg width="30" height="16" viewBox="0 0 30 16" aria-hidden="true" stroke="' + color + '" stroke-width="2" fill="' + (ds.hollow ? '#0e0c14' : color) + '">' +
+    '<path d="M0 8 H30"' + dash + '/>' + mark + '</svg>';
 }
 
 function drawSourceLegend() {
   var chart = document.getElementById(SOURCE_CANVASES[0])._chartInstance;
   if (!chart) return;
   document.getElementById('source-legend').innerHTML = chart.data.datasets.map(function(ds, i) {
-    return '<button type="button" data-i="' + i + '" aria-pressed="' + chart.isDatasetVisible(i) + '">' + legendIcon(ds) + ds.label + '</button>';
+    return '<button type="button" data-i="' + esc(i) + '" aria-pressed="' + chart.isDatasetVisible(i) + '">' + legendIcon(ds) + esc(ds.label) + '</button>';
   }).join('');
 }
 

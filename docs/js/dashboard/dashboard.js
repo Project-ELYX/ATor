@@ -1,6 +1,7 @@
 /* ATor dashboard logic */
 
 let allRows = [], filtered = [], sortCol = 'live_seeders', sortDir = 'asc';
+let activeCount = 0, refilterTimer = null;
 const PAGE = window.matchMedia('(max-width: 768px)').matches ? 25 : 100;
 let page = 0;
 const LEVELS = ['dead', 'critical', 'endangered', 'healthy'];
@@ -13,8 +14,10 @@ async function init() {
       else if (r.live_seeders > 0 && r.live_leechers > r.live_seeders) r.swarm_state = 'supply-limited';
       else if (r.live_seeders > 0) r.swarm_state = 'stable';
       else r.swarm_state = 'gone';
+      r._nameLower = String(r.name || '').toLowerCase();
       return r;
     });
+    activeCount = allRows.reduce((n, r) => n + (r.obsolete ? 0 : 1), 0);
     const s = d.stats;
 
     setScrapePill(s.scrape_time);
@@ -45,17 +48,20 @@ async function init() {
     if (typeof updateMyTorrents === 'function') updateMyTorrents();
   } catch (e) {
     document.getElementById('loading').innerHTML =
-      '<div style="color:var(--red)">Failed to load data: ' + e.message +
+      '<div style="color:var(--red)">Failed to load data: ' + esc(e && e.message ? e.message : String(e)) +
       '</div><div style="margin-top:8px">Make sure swarm_triage.json is in the same directory.</div>';
   }
 }
 
 function render() {
+  clearTimeout(refilterTimer);
   const danger = document.getElementById('f-danger').value;
   const source = document.getElementById('f-source').value;
   const type = document.getElementById('f-type').value;
-  const minGB = parseFloat(document.getElementById('f-min').value) || 0;
-  const maxGB = parseFloat(document.getElementById('f-max').value) || Infinity;
+  const minGB = parseFloat(document.getElementById('f-min').value);
+  const maxGB = parseFloat(document.getElementById('f-max').value);
+  const hasMinGB = Number.isFinite(minGB);
+  const hasMaxGB = Number.isFinite(maxGB);
   const annaMin = parseFloat(document.getElementById('f-anna-min').value);
   const annaMax = parseFloat(document.getElementById('f-anna-max').value);
   const hasAnnaMin = !isNaN(annaMin);
@@ -71,17 +77,17 @@ function render() {
     if (source && r.source !== source) return false;
     if (type === 'content' && r.is_metadata) return false;
     if (type === 'metadata' && !r.is_metadata) return false;
-    if (r.data_size_gb < minGB || r.data_size_gb > maxGB) return false;
+    if (hasMinGB && (r.data_size_gb == null || r.data_size_gb < minGB)) return false;
+    if (hasMaxGB && (r.data_size_gb == null || r.data_size_gb > maxGB)) return false;
     if (hasAnnaMin && (r.anna_score < 0 || r.anna_score < annaMin)) return false;
     if (hasAnnaMax && (r.anna_score < 0 || r.anna_score > annaMax)) return false;
-    if (search && !r.name.toLowerCase().includes(search)) return false;
+    if (search && !r._nameLower.includes(search)) return false;
     if (mySeedHide && mySeedSet.size > 0 && mySeedSet.has(r.btih)) return false;
     return true;
   });
 
   sortRows(filtered);
 
-  var activeCount = allRows.filter(function(r) { return !r.obsolete; }).length;
   document.getElementById('count-line').textContent =
     'Showing ' + filtered.length.toLocaleString() + ' of ' + activeCount.toLocaleString() + ' torrents';
 
@@ -160,26 +166,27 @@ function renderPage() {
   let h = '';
   for (let i = start; i < end; i++) {
     const r = filtered[i];
+    const dangerClass = ['dead', 'critical', 'endangered', 'healthy', 'unknown'].includes(r.danger) ? r.danger : 'unknown';
     const prev = r.prev_seeders !== undefined ? r.prev_seeders : r.live_seeders;
     const chg = r.live_seeders >= 0 ? r.live_seeders - prev : null;
-    const chgHtml = chg === null ? '\u2014' : chg < 0 ? '<span class="delta-neg">' + chg + '</span>' : chg > 0 ? '<span class="delta-pos">+' + chg + '</span>' : '<span class="delta-zero">\u00B10</span>';
+    const chgHtml = chg === null ? '\u2014' : chg < 0 ? '<span class="delta-neg">' + esc(chg) + '</span>' : chg > 0 ? '<span class="delta-pos">+' + esc(chg) + '</span>' : '<span class="delta-zero">\u00B10</span>';
     const bl = r.live_seeders >= 0 && r.old_seeders != null ? r.live_seeders - r.old_seeders : null;
-    const blHtml = bl === null ? '' : bl < 0 ? '<span class="delta-neg">' + bl + '</span>' : bl > 0 ? '<span class="delta-pos">+' + bl + '</span>' : '<span class="delta-zero">\u00B10</span>';
+    const blHtml = bl === null ? '' : bl < 0 ? '<span class="delta-neg">' + esc(bl) + '</span>' : bl > 0 ? '<span class="delta-pos">+' + esc(bl) + '</span>' : '<span class="delta-zero">\u00B10</span>';
     var swarmBadge = { fragment: 'badge-fragment', 'supply-limited': 'badge-supply', stable: 'badge-stable', gone: 'badge-gone' }[r.swarm_state] || '';
     var swarmLabel = { fragment: 'fragments', 'supply-limited': 'need seeds', stable: 'stable', gone: 'gone' }[r.swarm_state] || '\u2014';
     var trendBadge = { hemorrhaging: 'badge-hemorrhaging', bleeding: 'badge-bleeding', stable: 'badge-trend-stable', recovering: 'badge-recovering', rallying: 'badge-rallying', 'new': 'badge-trend-new' }[r.trend] || '';
     var trendLabel = r.trend || '\u2014';
     var seeded = !mySeedHide && mySeedSet.size > 0 && mySeedSet.has(r.btih);
-    h += '<tr class="danger-' + r.danger + (seeded ? ' seeded' : '') + '">' +
-      '<td data-l="Status"><span class="badge badge-' + r.danger + '">' + r.danger + '</span></td>' +
-      '<td data-l="Seeders">' + (r.live_seeders >= 0 ? r.live_seeders : '\u2014') + '</td>' +
+    h += '<tr class="danger-' + dangerClass + (seeded ? ' seeded' : '') + '">' +
+      '<td data-l="Status"><span class="badge badge-' + dangerClass + '">' + esc(r.danger || 'unknown') + '</span></td>' +
+      '<td data-l="Seeders">' + (r.live_seeders >= 0 ? esc(r.live_seeders) : '\u2014') + '</td>' +
       '<td data-l="Change">' + chgHtml + '</td>' +
-      '<td data-l="Trend"><span class="badge ' + trendBadge + '">' + trendLabel + '</span></td>' +
-      '<td data-l="Leechers">' + (r.live_leechers >= 0 ? r.live_leechers : '\u2014') + '</td>' +
-      '<td data-l="Swarm"><span class="badge ' + swarmBadge + '">' + swarmLabel + '</span></td>' +
-      '<td data-l="Baseline">' + (r.old_seeders ?? '\u2014') + ' ' + blHtml + '</td>' +
-      '<td data-l="Size GB">' + (r.data_size_gb ?? '\u2014') + '</td>' +
-      '<td data-l="Anna score">' + (r.anna_score >= 0 ? r.anna_score.toFixed(1) : '\u2014') + '</td>' +
+      '<td data-l="Trend"><span class="badge ' + trendBadge + '">' + esc(trendLabel) + '</span></td>' +
+      '<td data-l="Leechers">' + (r.live_leechers >= 0 ? esc(r.live_leechers) : '\u2014') + '</td>' +
+      '<td data-l="Swarm"><span class="badge ' + swarmBadge + '">' + esc(swarmLabel) + '</span></td>' +
+      '<td data-l="Baseline">' + esc(r.old_seeders ?? '\u2014') + ' ' + blHtml + '</td>' +
+      '<td data-l="Size GB">' + esc(r.data_size_gb ?? '\u2014') + '</td>' +
+      '<td data-l="Anna score">' + (r.anna_score >= 0 ? esc(r.anna_score.toFixed(1)) : '\u2014') + '</td>' +
       '<td data-l="Source">' + esc(String(r.source ?? '')) + '</td>' +
       '<td class="name-col" title="' + esc(r.name) + '">' + esc(r.name) + '</td>' +
       '<td class="mag-col"><button class="mag" data-i="' + i + '">copy</button></td>' +
@@ -237,11 +244,18 @@ function exportMagnets() {
   dl('anna_magnets.txt', m, 'text/plain');
 }
 
+function csvCell(v) {
+  if (v === null || v === undefined) return '';
+  let s = String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
 function exportCSV() {
   const cols = ['btih', 'danger', 'live_seeders', 'prev_seeders', 'trend', 'live_leechers', 'old_seeders', 'data_size_gb', 'anna_score', 'source', 'name', 'magnet'];
   let c = cols.join(',') + '\n';
   filtered.forEach(r => {
-    c += cols.map(k => { let v = r[k]; return typeof v === 'string' && (v.includes(',') || v.includes('"')) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',') + '\n';
+    c += cols.map(k => csvCell(r[k])).join(',') + '\n';
   });
   dl('anna_triage.csv', c, 'text/csv');
 }
@@ -263,8 +277,13 @@ document.getElementById('levels').addEventListener('click', function(e) {
 document.getElementById('export-magnets-btn').addEventListener('click', exportMagnets);
 document.getElementById('export-csv-btn').addEventListener('click', exportCSV);
 
+function debouncedRefilter() {
+  clearTimeout(refilterTimer);
+  refilterTimer = setTimeout(refilter, 150);
+}
+
 ['f-search', 'f-min', 'f-max', 'f-anna-min', 'f-anna-max'].forEach(function(id) {
-  document.getElementById(id).addEventListener('input', refilter);
+  document.getElementById(id).addEventListener('input', debouncedRefilter);
 });
 ['f-danger', 'f-source', 'f-type'].forEach(function(id) {
   document.getElementById(id).addEventListener('change', refilter);
@@ -279,10 +298,13 @@ document.getElementById('tbody').addEventListener('click', function(e) {
   if (!btn) return;
   var idx = parseInt(btn.getAttribute('data-i'), 10);
   var r = filtered[idx];
-  if (r && r.magnet) {
+  if (r && r.magnet && navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(r.magnet).then(function() {
       btn.textContent = '\u2713'; btn.classList.add('ok');
       setTimeout(function() { btn.textContent = 'copy'; btn.classList.remove('ok'); }, 1500);
+    }, function() {
+      btn.textContent = 'failed';
+      setTimeout(function() { btn.textContent = 'copy'; }, 1500);
     });
   }
 });

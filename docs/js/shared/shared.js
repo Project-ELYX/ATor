@@ -2,7 +2,9 @@
 
 function timeAgo(isoStr) {
   if (!isoStr) return 'unknown';
-  const diff = Date.now() - new Date(isoStr).getTime();
+  const ts = new Date(isoStr).getTime();
+  if (!Number.isFinite(ts)) return 'unknown';
+  const diff = Math.max(0, Date.now() - ts);
   const mins = Math.floor(diff / 60000);
   if (mins < 60) return mins + 'm';
   const hrs = Math.floor(mins / 60);
@@ -13,25 +15,37 @@ function timeAgo(isoStr) {
 }
 
 function esc(s) {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function dl(name, content, type) {
   const b = new Blob([content], { type });
+  const url = URL.createObjectURL(b);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(b);
+  a.href = url;
   a.download = name;
   a.click();
+  setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
 }
 
 const DATA_URL_LOCAL = 'swarm_triage.json';
 const DATA_URL_REMOTE = 'https://raw.githubusercontent.com/Project-ELYX/ATor/data/swarm_triage.json';
+let swarmDataPromise = null;
 
-async function loadSwarmData() {
-  let r = await fetch(DATA_URL_LOCAL);
-  if (!r.ok) r = await fetch(DATA_URL_REMOTE);
-  if (!r.ok) throw new Error(r.status);
-  return r.json();
+function loadSwarmData() {
+  if (!swarmDataPromise) {
+    swarmDataPromise = (async function() {
+      let r = null;
+      try { r = await fetch(DATA_URL_LOCAL); } catch (e) { r = null; }
+      if (!r || !r.ok) r = await fetch(DATA_URL_REMOTE);
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    })().catch(function(e) {
+      swarmDataPromise = null;
+      throw e;
+    });
+  }
+  return swarmDataPromise;
 }
 
 function injectNav(activePage) {
@@ -51,14 +65,21 @@ function injectNav(activePage) {
 function startDowntimeTimer() {
   var down = new Date('2026-12-16T00:00:00Z');
   function tick() {
-    var ms = Date.now() - down.getTime();
+    var ms = Math.max(0, Date.now() - down.getTime());
     var d = Math.floor(ms / 86400000);
     var h = Math.floor((ms % 86400000) / 3600000);
     var m = Math.floor((ms % 3600000) / 60000);
     var s = Math.floor((ms % 60000) / 1000);
     var el = document.getElementById('nav-downtime');
-    if (el) el.innerHTML = '<span class="downtime-label">Anna\'s been dark for</span> ' +
-      '<span class="downtime-num">' + d + 'd ' + h + 'h ' + m + 'm ' + s + 's</span>';
+    if (el) {
+      var lbl = document.createElement('span');
+      lbl.className = 'downtime-label';
+      lbl.textContent = "Anna's been dark for";
+      var num = document.createElement('span');
+      num.className = 'downtime-num';
+      num.textContent = d + 'd ' + h + 'h ' + m + 'm ' + s + 's';
+      el.replaceChildren(lbl, document.createTextNode(' '), num);
+    }
   }
   tick();
   setInterval(tick, 1000);

@@ -4,9 +4,10 @@
 function stripRow(source, index, measure) {
   var m = source[measure];
   var parts = STRIP_LEVELS.filter(function(k) { return m[k]; }).map(function(k) {
-    return '<i class="' + k + '" style="flex-grow:' + (m[k] / m.total) + '"><span>' + share(m[k], m.total) + '</span></i>';
+    var grow = m.total > 0 ? (m[k] / m.total) : 0;
+    return '<i class="' + esc(k) + '" style="flex-grow:' + grow + '"><span>' + esc(share(m[k], m.total)) + '</span></i>';
   }).join('');
-  return '<div class="strip-row" data-i="' + index + '" tabindex="0"><span class="strip-name">' + source.name + '</span><span class="strip">' + parts + '</span></div>';
+  return '<div class="strip-row" data-i="' + esc(index) + '" tabindex="0"><span class="strip-name">' + esc(source.name) + '</span><span class="strip">' + parts + '</span></div>';
 }
 
 function drawSourceStrips(sources) {

@@ -40,7 +40,12 @@ function showPickSource() {
 
 /* a roll that came up empty says why */
 function whyEmpty(matching, candidates, strategy, skipDead) {
-  if (!matching.length) return 'No torrents match your filters. Clear one and try again.';
+  if (!matching.length) {
+    if (typeof mySeedHide !== 'undefined' && mySeedHide && typeof mySeedSet !== 'undefined' && mySeedSet.size > 0) {
+      return 'No torrents match your filters (some may be hidden by My Torrents). Clear a filter and try again.';
+    }
+    return 'No torrents match your filters. Clear one and try again.';
+  }
   if (!candidates.length) return 'Everything that matches is dead, and you\'re skipping dead ones.';
   if (strategy === 'mixed-rescue' && !skipDead && candidates.every(r => r.danger === 'healthy')) return 'Good news: everything that matches is already healthy. Try another source.';
   return 'Nothing that needs help fits in that space. Try a bigger size.';
@@ -61,7 +66,7 @@ function generateBulk() {
   const matching = filtered.filter(r => r.magnet && r.data_size_gb > 0 && !r.obsolete);
   let candidates = matching.slice();
   if (skipDead) candidates = candidates.filter(r => r.danger !== 'dead');
-  if (typeof mySeedSet !== 'undefined' && mySeedSet.size > 0)
+  if (typeof mySeedHide !== 'undefined' && mySeedHide && typeof mySeedSet !== 'undefined' && mySeedSet.size > 0)
     candidates = candidates.filter(r => !mySeedSet.has(r.btih));
 
   const dOrder = { dead: 0, critical: 1, endangered: 2, healthy: 3, unknown: 4 };
@@ -72,9 +77,15 @@ function generateBulk() {
   if (strategy === 'mixed-rescue') {
     const buckets = { dead: [], critical: [], endangered: [], healthy: [] };
     candidates.forEach(r => { if (buckets[r.danger]) buckets[r.danger].push(r); });
-    Object.values(buckets).forEach(b => b.sort((a, b) =>
-      (a.live_seeders + 0.3 * (a.live_leechers || 0) + (sBonus[a.swarm_state] || 0) + (tBonus[a.trend] || 0)) - (b.live_seeders + 0.3 * (b.live_leechers || 0) + (sBonus[b.swarm_state] || 0) + (tBonus[b.trend] || 0)) + jitter()
-    ));
+    Object.keys(buckets).forEach(k => {
+      buckets[k] = buckets[k]
+        .map(r => ({
+          r,
+          key: r.live_seeders + 0.3 * (r.live_leechers || 0) + (sBonus[r.swarm_state] || 0) + (tBonus[r.trend] || 0) + jitter()
+        }))
+        .sort((a, b) => a.key - b.key)
+        .map(x => x.r);
+    });
     const order = skipDead ? ['critical', 'endangered', 'healthy'] : ['critical', 'endangered', 'dead'];
     const indices = { dead: 0, critical: 0, endangered: 0, healthy: 0 };
     bulkSelected = [];
@@ -98,38 +109,40 @@ function generateBulk() {
       }
     }
   } else {
+    let keyed;
     switch (strategy) {
       case 'danger-first':
-        candidates.sort((a, b) => {
-          const da = dOrder[a.danger] ?? 4, db = dOrder[b.danger] ?? 4;
-          if (da !== db) return da - db;
-          return (a.live_seeders + 0.3 * (a.live_leechers || 0) + (sBonus[a.swarm_state] || 0) + (tBonus[a.trend] || 0)) - (b.live_seeders + 0.3 * (b.live_leechers || 0) + (sBonus[b.swarm_state] || 0) + (tBonus[b.trend] || 0)) + jitter();
-        });
+        keyed = candidates.map(r => ({
+          r,
+          p1: dOrder[r.danger] ?? 4,
+          p2: r.live_seeders + 0.3 * (r.live_leechers || 0) + (sBonus[r.swarm_state] || 0) + (tBonus[r.trend] || 0) + jitter()
+        }));
+        candidates = keyed.sort((a, b) => (a.p1 - b.p1) || (a.p2 - b.p2)).map(x => x.r);
         break;
       case 'anna-formula':
-        candidates.sort((a, b) => {
-          var sa = (sBonus[a.swarm_state] || 0), sb = (sBonus[b.swarm_state] || 0);
-          if (sa !== sb) return sa - sb;
-          var va = a.anna_score >= 0 ? a.anna_score : 1e9;
-          var vb = b.anna_score >= 0 ? b.anna_score : 1e9;
-          return va - vb + jitter();
-        });
+        keyed = candidates.map(r => ({
+          r,
+          p1: sBonus[r.swarm_state] || 0,
+          p2: (r.anna_score >= 0 ? r.anna_score : 1e9) + jitter()
+        }));
+        candidates = keyed.sort((a, b) => (a.p1 - b.p1) || (a.p2 - b.p2)).map(x => x.r);
         break;
       case 'smallest-first':
-        candidates.sort((a, b) => {
-          var sa = (sBonus[a.swarm_state] || 0), sb = (sBonus[b.swarm_state] || 0);
-          if (sa !== sb) return sa - sb;
-          return a.data_size_gb - b.data_size_gb + jitter() * 0.5;
-        });
+        keyed = candidates.map(r => ({
+          r,
+          p1: sBonus[r.swarm_state] || 0,
+          p2: r.data_size_gb + jitter() * 0.5
+        }));
+        candidates = keyed.sort((a, b) => (a.p1 - b.p1) || (a.p2 - b.p2)).map(x => x.r);
         break;
       case 'biggest-impact':
-        candidates.sort((a, b) => {
-          var sa = (sBonus[a.swarm_state] || 0), sb = (sBonus[b.swarm_state] || 0);
-          if (sa !== sb) return sa - sb;
-          const da = dOrder[a.danger] ?? 4, db = dOrder[b.danger] ?? 4;
-          if (da !== db) return da - db;
-          return b.data_size_gb - a.data_size_gb + jitter();
-        });
+        keyed = candidates.map(r => ({
+          r,
+          p1: sBonus[r.swarm_state] || 0,
+          p2: dOrder[r.danger] ?? 4,
+          p3: -r.data_size_gb + jitter()
+        }));
+        candidates = keyed.sort((a, b) => (a.p1 - b.p1) || (a.p2 - b.p2) || (a.p3 - b.p3)).map(x => x.r);
         break;
     }
     bulkSelected = [];
@@ -157,8 +170,9 @@ function generateBulk() {
 
   const selectedBtihs = new Set(bulkSelected.map(r => r.btih));
   filtered = filtered.filter(r => selectedBtihs.has(r.btih));
+  const totalActive = typeof activeCount === 'number' ? activeCount : allRows.filter(r => !r.obsolete).length;
   document.getElementById('count-line').textContent =
-    'Showing ' + filtered.length.toLocaleString() + ' of ' + allRows.filter(r => !r.obsolete).length.toLocaleString() + ' torrents, picked for you';
+    'Showing ' + filtered.length.toLocaleString() + ' of ' + totalActive.toLocaleString() + ' torrents, picked for you';
   document.getElementById('table-wrap').classList.add('bulk-filtered');
   page = 0;
   renderPage();
@@ -181,12 +195,15 @@ function downloadBulkMagnets() {
 }
 
 function copyBulkMagnets() {
-  if (!bulkSelected.length) return;
+  if (!bulkSelected.length || !navigator.clipboard || !navigator.clipboard.writeText) return;
   const magnets = bulkSelected.map(r => r.magnet).join('\n');
+  const btn = document.getElementById('bulk-copy-btn');
+  const orig = btn.textContent;
   navigator.clipboard.writeText(magnets).then(() => {
-    const btn = document.getElementById('bulk-copy-btn');
-    const orig = btn.textContent;
     btn.textContent = '\u2713 Copied!';
+    setTimeout(() => btn.textContent = orig, 2000);
+  }, () => {
+    btn.textContent = 'Copy failed';
     setTimeout(() => btn.textContent = orig, 2000);
   });
 }

@@ -76,7 +76,7 @@ function fetchResults(append) {
 
       document.getElementById('search-stats').style.display = '';
       document.getElementById('search-stats').textContent =
-        'Results for "' + esc(data.query) + '"';
+        'Results for "' + String(data.query ?? '') + '"';
 
       var container = document.getElementById('results');
       container.style.display = '';
@@ -87,9 +87,9 @@ function fetchResults(append) {
         var meta =
             (r.author ? '<span>' + esc(r.author) + '</span>' : '') +
             (r.year ? '<span>' + esc(r.year) + '</span>' : '') +
-            (r.lang ? '<span>' + esc(r.lang.toUpperCase()) + '</span>' : '') +
-            (r.format ? '<span>' + esc(r.format.toUpperCase()) + '</span>' : '') +
-            '<span>' + fmtSize(r.size_bytes) + '</span>' +
+            (r.lang ? '<span>' + esc(String(r.lang).toUpperCase()) + '</span>' : '') +
+            (r.format ? '<span>' + esc(String(r.format).toUpperCase()) + '</span>' : '') +
+            '<span>' + esc(fmtSize(r.size_bytes)) + '</span>' +
             (r.publisher ? '<span>' + esc(r.publisher) + '</span>' : '');
         var torrent = '';
         if (r.torrent) {

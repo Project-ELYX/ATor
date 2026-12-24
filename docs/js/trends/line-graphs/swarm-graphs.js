@@ -2,10 +2,7 @@
 
 async function loadTrends() {
   try {
-    var r = await fetch(HISTORY_URL);
-    if (!r.ok) throw new Error(r.status);
-    var text = await r.text();
-    var lines = text.trim().split('\n').filter(Boolean).map(function(l) { return JSON.parse(l); });
+    var lines = await loadHistoryLines();
 
     if (lines.length < 2) {
       document.getElementById('loading').style.display = 'none';
@@ -78,7 +75,10 @@ async function loadTrends() {
     });
   } catch(e) {
     document.getElementById('loading').style.display = 'none';
-    document.getElementById('trends-status').style.display = '';
+    var status = document.getElementById('trends-status');
+    status.style.display = '';
+    var p = status.querySelector('p');
+    if (p) p.textContent = 'Could not load history data (' + (e && e.message ? e.message : 'network error') + '). Try refreshing later.';
   }
 }
 

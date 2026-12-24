@@ -1,6 +1,30 @@
 /* trends page: where the graph history comes from, and the settings every line graph starts with. */
 
 var HISTORY_URL = 'https://raw.githubusercontent.com/Project-ELYX/ATor/data/history.jsonl';
+var historyLinesPromise = null;
+
+function loadHistoryLines() {
+  if (!historyLinesPromise) {
+    historyLinesPromise = fetch(HISTORY_URL)
+      .then(function(r) {
+        if (!r.ok) throw new Error(r.status);
+        return r.text();
+      })
+      .then(function(text) {
+        var lines = [];
+        text.trim().split('\n').forEach(function(l) {
+          if (!l) return;
+          try { lines.push(JSON.parse(l)); } catch (e) { /* skip malformed line */ }
+        });
+        return lines;
+      })
+      .catch(function(e) {
+        historyLinesPromise = null;
+        throw e;
+      });
+  }
+  return historyLinesPromise;
+}
 
 Chart.defaults.color = '#958fa3';
 Chart.defaults.borderColor = '#1c1824';

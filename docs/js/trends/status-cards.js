@@ -12,10 +12,11 @@ function trendDirection(times, values) {
   var mt = 0, mv = 0, stt = 0, stv = 0, sse = 0, i;
   for (i = 0; i < n; i++) { mt += times[i] / n; mv += values[i] / n; }
   for (i = 0; i < n; i++) { stt += Math.pow(times[i] - mt, 2); stv += (times[i] - mt) * (values[i] - mv); }
+  if (stt === 0 || !Number.isFinite(stt)) return 'steady';
   var slope = stv / stt;
   for (i = 0; i < n; i++) sse += Math.pow(values[i] - mv - slope * (times[i] - mt), 2);
   var error = Math.sqrt(sse / (n - 2) / stt);
-  if (Math.abs(slope) < 2 * error || slope === 0) return 'steady';
+  if (!Number.isFinite(slope) || !Number.isFinite(error) || Math.abs(slope) < 2 * error || slope === 0) return 'steady';
   return slope > 0 ? 'up' : 'down';
 }
 
