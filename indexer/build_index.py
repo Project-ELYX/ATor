@@ -26,8 +26,7 @@ from pathlib import Path
 try:
     import zstandard as zstd
 except ImportError:
-    print("Need zstandard: pip install zstandard")
-    sys.exit(1)
+    zstd = None
 
 
 # Bump when the table layout changes. Databases built with an older layout
@@ -38,6 +37,7 @@ BATCH_SIZE = 10_000
 READ_CHUNK = 1024 * 1024
 FTS_CHUNK = 1_000_000
 SEEKABLE_MAGIC = 0x8F92EAB1
+SKIPPABLE_MAGIC = 0x184D2A5E
 
 
 class IncompleteFileError(Exception):
@@ -59,6 +59,8 @@ def create_db(db_path):
 
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA cache_size=-262144")  # 256 MiB page cache for bulk loads
+    conn.execute("PRAGMA busy_timeout=5000")
     # Integer primary key: rows are appended in order. The old text key
     # (aacid) meant a random insert into a huge text index for every row.
     conn.execute("""
@@ -125,15 +127,20 @@ def seek_table_total(filepath):
     with open(filepath, "rb") as f:
         f.seek(size - 9)
         num_frames, descriptor, magic = struct.unpack("<IBI", f.read(9))
-        if magic != SEEKABLE_MAGIC:
+        if magic != SEEKABLE_MAGIC or (descriptor & 0x7C) != 0:
             return None
         entry_size = 12 if descriptor & 0x80 else 8  # bit 7: per-frame checksum
         table_len = num_frames * entry_size
         start = size - 9 - table_len
         if start < 8:
             return None
-        f.seek(start)
+        f.seek(start - 8)
+        frame_magic, frame_size = struct.unpack("<II", f.read(8))
+        if frame_magic != SKIPPABLE_MAGIC or frame_size != table_len + 9:
+            return None
         table = f.read(table_len)
+        if len(table) != table_len:
+            return None
     total = 0
     for i in range(num_frames):
         _compressed, decompressed = struct.unpack_from("<II", table, i * entry_size)
@@ -167,6 +174,8 @@ def stream_zst_jsonl(filepath, stats=None):
     if stats is None:
         stats = {}
     stats.setdefault("bad_lines", 0)
+    if zstd is None:
+        raise RuntimeError("Need zstandard: pip install zstandard")
 
     expected = seek_table_total(filepath)
     dctx = zstd.ZstdDecompressor()
@@ -305,56 +314,70 @@ def get_source_type(filename):
     return "unknown"
 
 
-def load_byte_offsets(metadata_dir, conn):
+def load_byte_offsets(metadata_dir, conn, force=False):
     """Fill in torrent/byte_start for each record. Returns False on a read error."""
-    bo_files = list(Path(metadata_dir).glob("*byteoffsets*"))
+    bo_files = sorted(Path(metadata_dir).glob("*byteoffsets*.jsonl.seekable.zst"))
     if not bo_files:
         print("No byte offsets file found — torrent mapping will be skipped")
         return True
 
+    pending = bo_files if force else [f for f in bo_files if not is_done(conn, f.name)]
+    if not pending:
+        print("Byte offsets already applied (skipping)")
+        return True
+
     # Without this index every UPDATE ... WHERE md5=? scans the whole table.
     # It is built once here, after the bulk load, which is far cheaper than
-    # keeping it up to date while inserting.
+    # keeping it up to date while inserting. Partial index skips empty md5s.
     print("Building md5 index...")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_records_md5 ON records(md5)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_records_md5 ON records(md5) WHERE md5 != ''")
     conn.commit()
 
-    print(f"Loading byte offsets from {bo_files[0].name}...")
-    count = 0
-    ok = True
-    batch = []
-    try:
-        for record in stream_zst_jsonl(bo_files[0]):
-            meta = record.get("metadata", {})
-            if not isinstance(meta, dict):
-                continue
-            md5 = meta.get("md5", "")
-            torrent = meta.get("torrent_filename", "")
-            byte_start = meta.get("byte_start", 0)
-            if md5 and torrent:
-                batch.append((torrent, byte_start, md5))
-                count += 1
-                if len(batch) >= 50000:
-                    conn.executemany(
-                        "UPDATE records SET torrent=?, byte_start=? WHERE md5=?",
-                        batch,
-                    )
-                    conn.commit()
-                    batch = []
-                    print(f"  byte offsets: {count:,} processed", end="\r")
-    except Exception as e:
-        ok = False
-        print(f"\n    WARNING: byte offsets hit error at {count:,}: {e}")
-        print("    Run the indexer again once the file is complete.")
+    all_ok = True
+    for bo_file in pending:
+        print(f"Loading byte offsets from {bo_file.name}...")
+        count = 0
+        file_ok = True
+        batch = []
+        try:
+            for record in stream_zst_jsonl(bo_file):
+                meta = record.get("metadata", {})
+                if not isinstance(meta, dict):
+                    continue
+                md5 = to_text(meta.get("md5"))
+                torrent = to_text(meta.get("torrent_filename"))
+                byte_start = to_int(meta.get("byte_start", 0))
+                if md5 and torrent:
+                    batch.append((torrent, byte_start, md5))
+                    count += 1
+                    if len(batch) >= 50000:
+                        conn.executemany(
+                            "UPDATE records SET torrent=?, byte_start=? WHERE md5=? AND md5 != '' AND torrent IS NULL",
+                            batch,
+                        )
+                        conn.commit()
+                        batch = []
+                        print(f"  byte offsets: {count:,} processed", end="\r")
+        except Exception as e:
+            file_ok = False
+            all_ok = False
+            print(f"\n    WARNING: byte offsets hit error at {count:,}: {e}")
+            print("    Run the indexer again once the file is complete.")
 
-    if batch:
-        conn.executemany(
-            "UPDATE records SET torrent=?, byte_start=? WHERE md5=?",
-            batch,
-        )
-        conn.commit()
-    print(f"  byte offsets: {count:,} total")
-    return ok
+        if batch:
+            conn.executemany(
+                "UPDATE records SET torrent=?, byte_start=? WHERE md5=? AND md5 != '' AND torrent IS NULL",
+                batch,
+            )
+            conn.commit()
+        if file_ok:
+            conn.execute(
+                "INSERT OR REPLACE INTO process_log VALUES (?,?,?,?,?)",
+                (bo_file.name, count, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), None, "done"),
+            )
+            conn.commit()
+        print(f"  byte offsets: {count:,} total")
+    return all_ok
 
 
 def insert_batch(conn, batch):
@@ -464,8 +487,9 @@ def index_new_rows(conn):
     last = get_meta(conn, "fts_last_id")
     top = conn.execute("SELECT COALESCE(MAX(id), 0) FROM records").fetchone()[0]
     if last >= top:
-        return
-    print(f"Adding {top - last:,} id slots to the search index...")
+        return 0
+    added = top - last
+    print(f"Adding {added:,} id slots to the search index...")
     while last < top:
         upto = min(last + FTS_CHUNK, top)
         conn.execute(
@@ -477,6 +501,19 @@ def index_new_rows(conn):
         set_meta(conn, "fts_last_id", upto)
         conn.commit()
         last = upto
+    return added
+
+
+def finalize_db(conn, optimize_fts=False):
+    """Optimize FTS segments if updated, truncate WAL, and close the connection."""
+    try:
+        if optimize_fts:
+            print("Optimizing full-text search index...")
+            conn.execute("INSERT INTO records_fts(records_fts) VALUES('optimize')")
+            conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
 
 
 def rebuild_fts(conn):
@@ -507,6 +544,10 @@ def recover_partial(conn):
 
 
 def main():
+    if zstd is None:
+        print("Need zstandard: pip install zstandard")
+        sys.exit(1)
+
     if len(sys.argv) < 2:
         print("Usage: python3 build_index.py <metadata_dir> [output.db]")
         sys.exit(1)
@@ -527,34 +568,45 @@ def main():
     print(f"Output: {db_path}")
 
     conn = create_db(db_path)
-    recover_partial(conn)
-
-    to_do = [
-        f for f in zst_files
-        if "byteoffsets" not in f.name and not is_done(conn, f.name)
-    ]
-    if to_do:
-        # Bulk loading is much faster without this index; it is rebuilt in
-        # one pass by load_byte_offsets afterwards.
-        conn.execute("DROP INDEX IF EXISTS idx_records_md5")
-        conn.commit()
-
     total = 0
     failed = []
+    offsets_ok = True
+    fts_updated = False
+    try:
+        recover_partial(conn)
 
-    for f in zst_files:
-        if "byteoffsets" in f.name:
-            continue
-        added, ok = process_file(f, conn)
-        total += added
-        if not ok:
-            failed.append(f.name)
+        to_do = [
+            f for f in zst_files
+            if "byteoffsets" not in f.name and not is_done(conn, f.name)
+        ]
+        if to_do:
+            # Bulk loading is much faster without this index; it is rebuilt in
+            # one pass by load_byte_offsets afterwards.
+            conn.execute("DROP INDEX IF EXISTS idx_records_md5")
+            conn.commit()
 
-    print(f"\nTotal records: {total:,}")
+        for f in zst_files:
+            if "byteoffsets" in f.name:
+                continue
+            added, ok = process_file(f, conn)
+            total += added
+            if added > 0:
+                fts_updated = True
+            if not ok:
+                failed.append(f.name)
 
-    offsets_ok = load_byte_offsets(metadata_dir, conn)
+        print(f"\nTotal records: {total:,}")
 
-    index_new_rows(conn)
+        offsets_ok = load_byte_offsets(metadata_dir, conn, force=total > 0)
+
+        if index_new_rows(conn) > 0:
+            fts_updated = True
+        finalize_db(conn, optimize_fts=fts_updated and not failed)
+    finally:
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
 
     db_size = os.path.getsize(db_path)
     print(f"\nDone. Database: {db_path} ({db_size / 1e9:.1f} GB)")
