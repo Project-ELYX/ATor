@@ -7,6 +7,7 @@ var mySeedHide = false;
 (function () {
   var STORAGE_KEY = 'ator-my-seeds';
   var HIDE_KEY = 'ator-my-hide';
+  var SINCE_KEY = 'ator-my-since';
 
   /* --- localStorage --- */
 
@@ -21,6 +22,17 @@ var mySeedHide = false;
   function saveSeeds() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(mySeedSet)));
     localStorage.setItem(HIDE_KEY, mySeedHide ? '1' : '0');
+  }
+
+  function today() { return new Date().toISOString().slice(0, 10); }
+
+  /* shows the saved start date and returns it, empty when there is none.
+     the date field itself knows what is a date and what is not. */
+  function showSince() {
+    var field = document.getElementById('my-since');
+    if (field.max !== today()) field.max = today();  /* setting it again would interrupt someone typing a date */
+    field.value = localStorage.getItem(SINCE_KEY);
+    return field.validity.valid ? field.value : '';
   }
 
   /* --- bencode: find the raw bytes of the "info" dict value --- */
@@ -105,6 +117,14 @@ var mySeedHide = false;
 
   /* --- process inputs --- */
 
+  /* a list that was empty until now starts today */
+  function saveAdded(added) {
+    if (mySeedSet.size === added) localStorage.setItem(SINCE_KEY, today());
+    saveSeeds();
+    updateMyTorrents();
+    refilterIfReady();
+  }
+
   async function addFiles(files) {
     var added = 0;
     for (var i = 0; i < files.length; i++) {
@@ -114,7 +134,7 @@ var mySeedHide = false;
         if (hash && !mySeedSet.has(hash)) { mySeedSet.add(hash); added++; }
       } catch (e) { /* skip unreadable files */ }
     }
-    if (added) { saveSeeds(); updateMyTorrents(); refilterIfReady(); }
+    if (added) saveAdded(added);
     return added;
   }
 
@@ -125,7 +145,7 @@ var mySeedHide = false;
       var h = normalizeHash(line);
       if (h && !mySeedSet.has(h)) { mySeedSet.add(h); added++; }
     });
-    if (added) { saveSeeds(); updateMyTorrents(); refilterIfReady(); }
+    if (added) saveAdded(added);
     return added;
   }
 
@@ -133,6 +153,7 @@ var mySeedHide = false;
     mySeedSet.clear();
     mySeedHide = false;
     saveSeeds();
+    localStorage.removeItem(SINCE_KEY);
     updateMyTorrents();
     refilterIfReady();
   }
@@ -147,6 +168,7 @@ var mySeedHide = false;
     if (mySeedSet.size === 0) {
       count.textContent = '';
       if (actions) actions.style.display = 'none';
+      showMyHistory([]);
       return;
     }
     var rows = typeof allRows !== 'undefined' ? allRows : [];
@@ -162,6 +184,7 @@ var mySeedHide = false;
       : mySeedSet.size + ' hashes loaded';
     if (actions) actions.style.display = '';
     if (hideBox) hideBox.checked = mySeedHide;
+    showMyHistory(rows.filter(function (r) { return mySeedSet.has(r.btih); }), showSince());
   };
 
   function refilterIfReady() {
@@ -209,6 +232,13 @@ var mySeedHide = false;
       mySeedHide = this.checked;
       saveSeeds();
       refilterIfReady();
+    });
+
+    document.getElementById('my-since').addEventListener('change', function () {
+      if (!this.validity.valid) return;  /* half typed or in the future */
+      if (this.value) localStorage.setItem(SINCE_KEY, this.value);
+      else localStorage.removeItem(SINCE_KEY);
+      updateMyTorrents();
     });
 
     clearBtn.addEventListener('click', clearAll);

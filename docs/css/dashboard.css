@@ -31,20 +31,40 @@
 .help-box ol { padding-left: 20px; } .help-box li + li { margin-top: 3px; } .help-box p { margin-top: 8px; color: var(--text2); } .help-box p strong { color: var(--text); }
 .help-box code { background: var(--bg3); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
 
-/* my torrents: seed filter */
+/* my torrents: seed filter. the chart must not widen the panel. */
+.my-torrents { min-width: 0; }
 .my-desc { color: var(--text2); font-size: 13px; margin-bottom: 10px; }
 .my-desc code { background: var(--bg3); padding: 1px 5px; border-radius: 3px; }
 .my-drop { display: flex; align-items: center; gap: 10px; padding: 12px; border: 2px dashed var(--border); border-radius: 6px; margin-bottom: 10px; }
 .my-drop.dragover { border-color: var(--accent); background: var(--accent-dim); }
 .my-drop-hint { color: var(--text2); font-size: 12px; }
 .my-paste-wrap { margin-bottom: 10px; }
-.my-paste-wrap summary { color: var(--text2); font-size: 13px; cursor: pointer; }
-.my-paste-wrap summary:hover { color: var(--text); }
+.my-paste-wrap summary, .my-progress summary { color: var(--text2); font-size: 13px; cursor: pointer; }
+.my-paste-wrap summary:hover, .my-progress summary:hover { color: var(--text); }
 .my-paste-wrap textarea { width: 100%; margin-top: 6px; background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 8px; font: inherit; font-size: 13px; resize: vertical; }
 .my-paste-wrap .btn { margin-top: 6px; }
 #my-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .my-hide-label { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text2); font-size: 13px; flex: 1; }
 .my-hide-label input { width: 17px; height: 17px; }
+.my-since { display: flex; align-items: center; gap: 8px; width: 100%; color: var(--text2); font-size: 13px; }
+.my-since input { min-height: 30px; padding: 0 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: inherit; }
+#my-history:not(:empty) { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+#my-history p { color: var(--text2); font-size: 13px; }
+.my-chart { position: relative; height: 200px; margin-bottom: 8px; }
+/* the figures under the chart: tiles in the frame of the status cards at the top (.level), but not clickable. */
+#my-history .since { color: var(--accent-text); }
+.my-figs { margin: 8px 0 14px; }
+.my-figs .level { --c2: var(--c); display: block; padding: 8px 14px 10px; color: var(--text2); font-size: 13px; line-height: 1.35; }
+.my-figs .level:only-child { max-width: 290px; }
+.my-figs .level::before { opacity: 0.6; }
+.my-figs .revived { --c: #45b5c9; }
+.my-figs b { font-size: 26px; }
+.my-hist { margin: 8px 0; list-style: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.my-hist li { padding: 8px 0; border-top: 1px solid var(--border); }
+.my-hist-name { margin-bottom: 4px; font-size: 13px; overflow-wrap: anywhere; }
+/* one cell per day, a day without a count stays grey */
+.my-hist-strip { display: flex; gap: 2px; height: 10px; margin-top: 6px; }
+.my-hist-strip i { flex: 0 1 14px; background: var(--c, var(--border)); }
 tr.seeded { opacity: 0.4; }
 tr.seeded td.name-col::after { content: '\2713 you seed this'; font-size: 11px; color: var(--accent-text); font-weight: 600; margin-left: 8px; }
 
@@ -72,7 +92,7 @@ tr.seeded td.name-col::after { content: '\2713 you seed this'; font-size: 11px; 
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { background: var(--bg2); padding: 8px; text-align: left; font-size: 12px; color: var(--text2); cursor: pointer; user-select: none; white-space: nowrap; border-bottom: 2px solid var(--border); }
 th:hover { color: var(--text); }
-th .th-info { width: 12px; height: 12px; margin-left: 3px; opacity: 0.45; cursor: help; top: 0; }
+th .th-info, .my-period .th-info { width: 12px; height: 12px; margin-left: 3px; opacity: 0.45; cursor: help; top: 0; }
 th.sort-asc::after { content: ' \25B2'; color: var(--accent-text); }
 th.sort-desc::after { content: ' \25BC'; color: var(--accent-text); }
 td { padding: 4px 8px; border-bottom: 1px solid var(--border); font-size: 13px; white-space: nowrap; }
@@ -142,6 +162,7 @@ td .badge-supply, td .badge-fragment, td .badge-stable, td .badge-gone { padding
 @media (max-width: 768px) {
   .bulk-presets button, .bulk-gen input[type="number"], .bulk-gen select, .btn-go, .bulk-actions .btn { min-height: 44px; font-size: 16px; }
   .my-drop .btn, .my-paste-wrap .btn, #my-actions .btn { min-height: 44px; }
+  .my-since input { min-height: 44px; font-size: 16px; }
   .my-hide-label input { width: 22px; height: 22px; }
   .my-paste-wrap textarea { min-height: 60px; font-size: 16px; }
   .bulk-presets button { font-size: 14px; }

@@ -102,4 +102,14 @@ async function loadSourceTrends() {
 
 document.getElementById('source-trends-toggle').addEventListener('click', toggleSourceTrends);
 
+document.addEventListener('markershapes', function() {
+  LEVEL_CANVASES.concat(SOURCE_CANVASES).forEach(function(id) {
+    var chart = Chart.getChart(id);
+    if (!chart) return;
+    chart.data.datasets.forEach(function(ds) { styleLine(ds); });
+    chart.update('none');
+  });
+  drawSourceLegend();
+});
+
 loadSourceTrends();

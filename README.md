@@ -44,7 +44,7 @@ ATor has two faces: a **web dashboard** anyone can use in a browser, and **tools
 
 **[Open the dashboard →](https://Project-ELYX.github.io/ATor/)**
 
-Filter torrents by danger level, source library, and size. Copy magnet links with one click. The **Bulk Seed Generator** picks the most endangered torrents that fit your available disk space.
+Filter torrents by danger level, source library, and size. Copy magnet links with one click. The **Bulk Seed Generator** picks the most endangered torrents that fit your available disk space. **My Torrents** shows how the torrents you already seed have changed, from daily medians of their seeder counts.
 
 ATor supplements the December 2026 catalog with 15 historical records. The scraper checks all 25,520 hashes. The dashboard counts 25,391 active torrents and lists 129 obsolete versions separately.
 
@@ -140,6 +140,7 @@ ATor/
 ├── scripts/
 │   ├── scrape_swarm.py          # concurrent scrape and CSV export
 │   ├── trackers.py              # tracker lists, scrape clients and magnets
+│   ├── daily_history.py         # daily median seeder count per torrent
 │   └── generate_json.py         # scrape CSV → dashboard JSON
 ├── torrentlist_combined.json    # master torrent list
 ├── .github/workflows/           # auto-scrape every 2h

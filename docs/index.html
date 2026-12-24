@@ -87,7 +87,7 @@
     <!-- my torrents: seed filter -->
     <div class="section slim my-torrents" id="my-torrents">
       <header class="section-head"><span class="icon icon-lg icon-database-zap"></span><div><h2>My Torrents</h2><p id="my-torrents-count"></p></div></header>
-      <p class="my-desc">Upload <code>.torrent</code> files or paste info hashes to filter out what you already seed.</p>
+      <p class="my-desc">Upload <code>.torrent</code> files or paste info hashes to filter out what you already seed and see how those torrents have done since tracking began.</p>
       <div class="my-drop" id="my-drop">
         <input type="file" id="my-files" multiple accept=".torrent" hidden>
         <button type="button" class="btn" id="my-upload-btn">Add .torrent files</button>
@@ -101,7 +101,10 @@
       <div id="my-actions" style="display:none">
         <label class="my-hide-label"><input type="checkbox" id="my-hide"> Hide from table &amp; picker</label>
         <button type="button" class="btn" id="my-clear-btn">Clear all</button>
+        <label class="my-since">Seeding since <input type="date" id="my-since" min="2000-01-01"></label>
+        <p class="my-drop-hint">Your list and this date stay in this browser.</p>
       </div>
+      <div id="my-history"></div>
     </div>
   </aside>
 
@@ -193,6 +196,12 @@
 </div>
 
 <script src="js/dashboard/seed-picker.js"></script>
+<script src="js/libraries/chart.umd.min.js"></script>
+<script src="js/trends/line-graphs/marker-shapes-button.js"></script>
+<script src="js/trends/line-graphs/graph-setup.js"></script>
+<script src="js/trends/line-graphs/line-look.js"></script>
+<script src="js/trends/line-graphs/swarm-legend.js"></script>
+<script src="js/dashboard/my-history.js"></script>
 <script src="js/dashboard/my-torrents.js"></script>
 <script src="js/dashboard/dashboard.js"></script>
 </body>

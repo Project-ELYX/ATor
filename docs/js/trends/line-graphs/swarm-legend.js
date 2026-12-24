@@ -1,7 +1,7 @@
 /* trends page, whole swarm over time: the legend of both charts. pointing at a danger level lifts
    its line in both charts, clicking hides or shows it in the chart that was clicked. */
 
-var LEVEL_CANVASES = ['chart-health', 'chart-tb'];
+var LEVEL_CANVASES = ['chart-health', 'chart-tb', 'chart-my-levels'];  /* the last one is in My Torrents on the dashboard */
 
 /* a chart that does not show this level (there is no healthy TB line) stays as it is */
 function liftLevel(level) {

@@ -81,7 +81,14 @@ jobs:
           print('Appended stats for', s.get('scrape_time', '?'), 'with', len(by_source), 'sources')
           PYEOF
 
-      # 7 - Commit and push the updated data. if there ARE changes, commit. If nothing changed, skip.
+      # 7 - Add the finished days to the daily history for My Torrents. A failure here must not stop the commit.
+      - name: Update daily history
+        continue-on-error: true
+        run: |
+          git show origin/data:daily_history.json > daily_history.json 2>/dev/null || true
+          python3 scripts/daily_history.py
+
+      # 8 - Commit and push the updated data. if there ARE changes, commit. If nothing changed, skip.
       # Now pushes to seperate branch so they don't clutter main. Credits to the author of issue #4.
       - name: Commit updated data to data branch
         run: |
@@ -92,6 +99,7 @@ jobs:
           mv swarm_triage.csv swarm_triage.csv.new
           mv history.jsonl history.jsonl.new
           mv torrent_history.json torrent_history.json.new
+          mv daily_history.json daily_history.json.new || true
 
           git fetch origin data 2>/dev/null && git checkout data || git checkout --orphan data
 
@@ -108,6 +116,11 @@ jobs:
           rm -f history.jsonl.new
 
           git add swarm_triage.json swarm_triage.csv history.jsonl torrent_history.json
+          # Missing or empty if step 7 failed
+          if [ -s daily_history.json.new ]; then
+            mv daily_history.json.new daily_history.json
+            git add daily_history.json
+          fi
           if ! git diff --cached --quiet; then
             git commit -m "auto-scrape: update swarm data $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             git push origin data
