@@ -92,6 +92,20 @@ class UDPTracker(asyncio.DatagramProtocol):
         """
         self.transport = transport
 
+    def _fail_pending(self, exc):
+        """Fail all in-flight futures immediately when the transport errors or closes."""
+        for _, future in list(self.pending.values()):
+            if not future.done():
+                future.set_exception(exc)
+
+    def error_received(self, exc):
+        """Propagate socket/ICMP errors to pending UDP requests without waiting for timeout."""
+        self._fail_pending(exc)
+
+    def connection_lost(self, exc):
+        """Fail any remaining pending requests if the UDP socket closes unexpectedly."""
+        self._fail_pending(exc or OSError("UDP socket closed"))
+
     def datagram_received(self, data, addr):
         """
         Route a reply to its pending transaction by ID and action.
@@ -108,7 +122,9 @@ class UDPTracker(asyncio.DatagramProtocol):
         if not future.done():
             if action == 3:
                 self.expires = 0
-                future.set_exception(OSError("tracker rejected the request"))
+                msg = data[8:].decode("utf-8", errors="replace").rstrip("\x00").strip()[:120]
+                detail = f": {msg}" if msg else ""
+                future.set_exception(OSError(f"tracker rejected the request{detail}"))
             elif action == expected:
                 future.set_result(data[8:])
 
@@ -212,6 +228,82 @@ class RateLimited(OSError):
     """The HTTP tracker has asked us to stop sending requests."""
 
 
+def scrape_path(url):
+    """Derive the BEP 48 scrape path from an announce URL."""
+    path = urlsplit(url).path or "/announce"
+    head, sep, tail = path.rpartition("/")
+    if not tail.startswith("announce"):
+        raise ValueError(f"cannot derive BEP 48 scrape path from {url}")
+    return f"{head}{sep}scrape{tail[len('announce'):]}"
+
+
+class HTTPTracker:
+    """BEP 48 HTTP(S) scrape client that reuses one connection across batches."""
+
+    def __init__(self, url):
+        self.url = url
+        self.parsed = urlsplit(url)
+        self.path = scrape_path(url)
+        self.connection = None
+
+    def _connect(self):
+        cls = http.client.HTTPSConnection if self.parsed.scheme == "https" else http.client.HTTPConnection
+        return cls(self.parsed.hostname, self.parsed.port, timeout=TIMEOUT)
+
+    def close(self):
+        if self.connection is not None:
+            try:
+                self.connection.close()
+            except OSError:
+                pass
+            self.connection = None
+
+    def scrape(self, hashes):
+        """Read BEP 48 counters for one batch without following redirects."""
+        query = urlencode(
+            [("info_hash", bytes.fromhex(h)) for h in hashes],
+            quote_via=lambda v, safe="", *a, **kw: quote(v, safe=b""),
+        )
+        prefix = f"{self.parsed.query}&" if self.parsed.query else ""
+        target = f"{self.path}?{prefix}{query}"
+
+        for attempt in range(2):
+            if self.connection is None:
+                self.connection = self._connect()
+            try:
+                self.connection.request("GET", target, headers={"Connection": "keep-alive"})
+                response = self.connection.getresponse()
+                if response.status == 429:
+                    self.close()
+                    raise RateLimited("HTTP 429, stopping this tracker for the current run")
+                if response.status != 200:
+                    response.read()
+                    if response.will_close:
+                        self.close()
+                    raise OSError(f"HTTP {response.status}")
+                data = response.read(65537)
+                if response.will_close:
+                    self.close()
+                if len(data) > 65536:
+                    raise ValueError("oversized scrape response")
+                break
+            except (http.client.RemoteDisconnected, http.client.BadStatusLine, ConnectionResetError, BrokenPipeError):
+                self.close()
+                if attempt == 1:
+                    raise
+
+        files = decode_scrape(data)
+        results = {}
+        for h in hashes:
+            entry = files.get(bytes.fromhex(h))
+            if not isinstance(entry, dict):
+                continue
+            counts = [entry.get(key) for key in (b"complete", b"incomplete", b"downloaded")]
+            if all(isinstance(n, int) and 0 <= n <= 0xFFFFFFFF for n in counts):
+                results[h] = dict(zip(("seeders", "leechers", "completed"), counts))
+        return results
+
+
 def http_scrape(url, hashes):
     """
     Read BEP 48 counters without following redirects.
@@ -219,29 +311,8 @@ def http_scrape(url, hashes):
     Accepts an HTTP(S) announce URL and a batch of hexadecimal info hashes.
     Returns valid counters keyed by hash. Raises RateLimited on HTTP 429.
     """
-    parsed = urlsplit(url)
-    cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
-    connection = cls(parsed.hostname, parsed.port, timeout=TIMEOUT)
-    query = urlencode([("info_hash", bytes.fromhex(h)) for h in hashes], quote_via=quote)
+    client = HTTPTracker(url)
     try:
-        connection.request("GET", "/scrape?" + query)
-        response = connection.getresponse()
-        if response.status == 429:
-            raise RateLimited("HTTP 429, stopping this tracker for the current run")
-        if response.status != 200:
-            raise OSError(f"HTTP {response.status}")
-        data = response.read(65537)
-        if len(data) > 65536:
-            raise ValueError("oversized scrape response")
+        return client.scrape(hashes)
     finally:
-        connection.close()
-    files = decode_scrape(data)
-    results = {}
-    for h in hashes:
-        entry = files.get(bytes.fromhex(h))
-        if not isinstance(entry, dict):
-            continue
-        counts = [entry.get(key) for key in (b"complete", b"incomplete", b"downloaded")]
-        if all(isinstance(n, int) and 0 <= n <= 0xFFFFFFFF for n in counts):
-            results[h] = dict(zip(("seeders", "leechers", "completed"), counts))
-    return results
+        client.close()

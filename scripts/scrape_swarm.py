@@ -5,8 +5,10 @@ import asyncio
 import csv
 import http.client
 import json
+import os
 import socket
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -48,7 +50,8 @@ async def scrape_batches(hashes, size, fetch, results, *, udp):
         """
         nonlocal next_send, failures
         for batch in batches:
-            for _ in range(2):
+            retries = 0
+            while batch and retries < 2:
                 if failures >= MAX_FAILURES:
                     return
                 async with pace:
@@ -62,11 +65,13 @@ async def scrape_batches(hashes, size, fetch, results, *, udp):
                     raise
                 except (OSError, asyncio.TimeoutError, ValueError, http.client.HTTPException):
                     failures += 1
+                    retries += 1
                     continue
                 results.update(reply)
                 failures = 0
+                retries = 0
                 # UDP responses cover a prefix. HTTP maps can omit unknown hashes.
-                if not udp or len(reply) == len(batch):
+                if not udp or len(reply) >= len(batch):
                     break
                 batch = batch[len(reply):]
 
@@ -94,6 +99,8 @@ async def query_tracker(url, hashes, batch_size, results):
         finally:
             transport.close()
     else:
+        client = trackers.HTTPTracker(url)
+
         async def fetch(batch):
             """
             Run an HTTP scrape in a worker thread.
@@ -101,9 +108,12 @@ async def query_tracker(url, hashes, batch_size, results):
             Takes one batch of hashes for the current tracker URL.
             Returns the counters reported for that batch.
             """
-            return await asyncio.to_thread(trackers.http_scrape, url, batch)
+            return await asyncio.to_thread(client.scrape, batch)
 
-        await scrape_batches(hashes, HTTP_BATCH_SIZE, fetch, results, udp=False)
+        try:
+            await scrape_batches(hashes, HTTP_BATCH_SIZE, fetch, results, udp=False)
+        finally:
+            client.close()
 
 
 async def scrape_tracker(url, hashes, batch_size):
@@ -244,7 +254,7 @@ def build_rows(torrents, results, found):
 
         rows.append(row)
 
-    rows.sort(key=lambda r: r["live_seeders"] if isinstance(r["live_seeders"], int) else 999999)
+    rows.sort(key=lambda r: r["btih"])
     return rows
 
 
@@ -322,10 +332,19 @@ def main():
     print(f"Merged {len(results)}/{len(torrents)} in {time.monotonic() - started:.1f}s")
 
     rows = build_rows(torrents, results, found)
-    with open(output_file, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
+    if not rows:
+        sys.exit("No rows to write")
+    fd, tmp_name = tempfile.mkstemp(dir=output_file.parent, prefix=".swarm_triage.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(rows)
+        os.replace(tmp_path, output_file)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
     print(f"Output: {output_file}")
     print_report(rows)
