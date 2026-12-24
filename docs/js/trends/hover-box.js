@@ -12,10 +12,10 @@ function share(part, whole) {
 function readoutHtml(source) {
   var tb = function(v) { v = v || 0; return v > 0 && v < 0.1 ? '<0.1' : v.toFixed(1); };
   var line = function(label, cls, key) {
-    return '<tr class="' + cls + '"><th>' + label + '</th><td>' + (source.torrents[key] || 0).toLocaleString() + '</td><td>' + share(source.torrents[key], source.torrents.total) +
-      '</td><td>' + tb(source.tb[key]) + ' TB</td><td>' + share(source.tb[key], source.tb.total) + '</td></tr>';
+    return '<tr class="' + esc(cls) + '"><th>' + esc(label) + '</th><td>' + esc((source.torrents[key] || 0).toLocaleString()) + '</td><td>' + esc(share(source.torrents[key], source.torrents.total)) +
+      '</td><td>' + esc(tb(source.tb[key])) + ' TB</td><td>' + esc(share(source.tb[key], source.tb.total)) + '</td></tr>';
   };
-  return '<strong>' + source.name + '</strong><table><tr><th></th><th class="group" colspan="2">Torrents</th><th class="group" colspan="2">Terabytes</th></tr>' +
+  return '<strong>' + esc(source.name) + '</strong><table><tr><th></th><th class="group" colspan="2">Torrents</th><th class="group" colspan="2">Terabytes</th></tr>' +
     STRIP_LEVELS.map(function(k) { return line(k.charAt(0).toUpperCase() + k.slice(1), k, k); }).join('') + line('Total', 'sum', 'total') + '</table>';
 }
 

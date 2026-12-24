@@ -19,48 +19,87 @@ var mySeedHide = false;
   }
 
   function saveSeeds() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(mySeedSet)));
-    localStorage.setItem(HIDE_KEY, mySeedHide ? '1' : '0');
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(mySeedSet)));
+      localStorage.setItem(HIDE_KEY, mySeedHide ? '1' : '0');
+    } catch (e) { /* storage blocked or full */ }
   }
 
   /* --- bencode: find the raw bytes of the "info" dict value --- */
 
   function findInfoSpan(buf) {
-    var pos = 0;
+    if (!buf || buf.length < 2 || buf[0] !== 0x64) return null;
+    var pos = 1;
+    var MAX_DEPTH = 64;
 
-    function skip() {
+    function readLen() {
+      if (pos >= buf.length || buf[pos] < 0x30 || buf[pos] > 0x39) return -1;
+      var len = 0;
+      while (pos < buf.length && buf[pos] !== 0x3a) {
+        var b = buf[pos];
+        if (b < 0x30 || b > 0x39) return -1;
+        len = len * 10 + (b - 0x30);
+        if (len > buf.length - pos) return -1;
+        pos++;
+      }
+      if (pos >= buf.length || buf[pos] !== 0x3a) return -1;
+      pos++;
+      if (len > buf.length - pos) return -1;
+      return len;
+    }
+
+    function skip(depth) {
+      if (depth > MAX_DEPTH || pos >= buf.length) return false;
       var c = buf[pos];
       if (c === 0x64) {
         pos++;
-        while (buf[pos] !== 0x65) { skip(); skip(); }
+        while (pos < buf.length && buf[pos] !== 0x65) {
+          var kl = readLen();
+          if (kl < 0) return false;
+          pos += kl;
+          if (!skip(depth + 1)) return false;
+        }
+        if (pos >= buf.length || buf[pos] !== 0x65) return false;
         pos++;
-      } else if (c === 0x6c) {
-        pos++;
-        while (buf[pos] !== 0x65) skip();
-        pos++;
-      } else if (c === 0x69) {
-        pos++;
-        while (buf[pos] !== 0x65) pos++;
-        pos++;
-      } else {
-        var len = 0;
-        while (buf[pos] !== 0x3a) { len = len * 10 + buf[pos] - 0x30; pos++; }
-        pos += 1 + len;
+        return true;
       }
+      if (c === 0x6c) {
+        pos++;
+        while (pos < buf.length && buf[pos] !== 0x65) {
+          if (!skip(depth + 1)) return false;
+        }
+        if (pos >= buf.length || buf[pos] !== 0x65) return false;
+        pos++;
+        return true;
+      }
+      if (c === 0x69) {
+        pos++;
+        if (pos < buf.length && buf[pos] === 0x2d) pos++;
+        if (pos >= buf.length || buf[pos] < 0x30 || buf[pos] > 0x39) return false;
+        while (pos < buf.length && buf[pos] >= 0x30 && buf[pos] <= 0x39) pos++;
+        if (pos >= buf.length || buf[pos] !== 0x65) return false;
+        pos++;
+        return true;
+      }
+      var len = readLen();
+      if (len < 0) return false;
+      pos += len;
+      return true;
     }
 
-    if (buf[0] !== 0x64) return null;
-    pos = 1;
     while (pos < buf.length && buf[pos] !== 0x65) {
-      var kLen = 0;
-      while (buf[pos] !== 0x3a) { kLen = kLen * 10 + buf[pos] - 0x30; pos++; }
-      pos++;
+      var kLen = readLen();
+      if (kLen < 0) return null;
       var isInfo = kLen === 4 &&
         buf[pos] === 0x69 && buf[pos + 1] === 0x6e &&
         buf[pos + 2] === 0x66 && buf[pos + 3] === 0x6f;
       pos += kLen;
-      if (isInfo) { var s = pos; skip(); return { start: s, end: pos }; }
-      skip();
+      if (isInfo) {
+        var s = pos;
+        if (!skip(0)) return null;
+        return { start: s, end: pos };
+      }
+      if (!skip(0)) return null;
     }
     return null;
   }
@@ -74,7 +113,7 @@ var mySeedHide = false;
   async function extractHash(arrayBuf) {
     var buf = new Uint8Array(arrayBuf);
     var span = findInfoSpan(buf);
-    if (!span) return null;
+    if (!span || !crypto || !crypto.subtle) return null;
     var digest = await crypto.subtle.digest('SHA-1', buf.subarray(span.start, span.end));
     return hexFromBytes(new Uint8Array(digest));
   }
@@ -152,7 +191,7 @@ var mySeedHide = false;
     var rows = typeof allRows !== 'undefined' ? allRows : [];
     var matched = 0, matchedGB = 0;
     rows.forEach(function (r) {
-      if (mySeedSet.has(r.btih)) { matched++; matchedGB += r.data_size_gb; }
+      if (mySeedSet.has(r.btih)) { matched++; matchedGB += r.data_size_gb || 0; }
     });
     var sizeStr = matchedGB >= 1024
       ? (matchedGB / 1024).toFixed(1) + ' TB'

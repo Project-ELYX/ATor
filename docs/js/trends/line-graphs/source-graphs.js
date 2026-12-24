@@ -69,10 +69,7 @@ function toggleSourceTrends() {
 
 async function loadSourceTrends() {
   try {
-    var r = await fetch(HISTORY_URL);
-    if (!r.ok) return;
-    var text = await r.text();
-    var lines = text.trim().split('\n').filter(Boolean).map(function(l) { return JSON.parse(l); });
+    var lines = await loadHistoryLines();
 
     var withSources = lines.filter(function(l) { return l.by_source; });
     if (withSources.length < 2) return;

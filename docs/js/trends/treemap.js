@@ -8,7 +8,9 @@ function dangerStep(source) {
 
 /* squarified treemap: fills the short side row by row */
 function layoutBoxes(items, width, height) {
+  if (!items || !items.length || width <= 0 || height <= 0) return [];
   var total = items.reduce(function(sum, it) { return sum + it.tb; }, 0);
+  if (total <= 0) return [];
   var queue = items.map(function(it) { return { i: it.i, area: it.tb * width * height / total }; });
   var x = 0, y = 0, w = width, h = height, boxes = [];
   var areaOf = function(row) { return row.reduce(function(sum, b) { return sum + b.area; }, 0); };
@@ -17,9 +19,12 @@ function layoutBoxes(items, width, height) {
     return Math.max.apply(null, row.map(function(b) { return Math.max(side * side * b.area / (t * t), t * t / (side * side * b.area)); }));
   };
   while (queue.length) {
-    var side = Math.min(w, h), row = [queue.shift()];
+    var side = Math.min(w, h);
+    if (side <= 0) break;
+    var row = [queue.shift()];
     while (queue.length && worst(row.concat(queue[0]), side) <= worst(row, side)) row.push(queue.shift());
     var thick = areaOf(row) / side, offset = 0, across = w >= h;
+    if (thick <= 0) break;
     row.forEach(function(b) {
       var len = b.area / thick;
       boxes.push(across ? { i: b.i, x: x, y: y + offset, w: thick, h: len } : { i: b.i, x: x + offset, y: y, w: len, h: thick });
@@ -42,8 +47,8 @@ function drawSourceMap(sources) {
       var s = sources[b.i];
       var tb = (s.tb.total >= 10 ? Math.round(s.tb.total) : s.tb.total.toFixed(1)) + ' TB';
       var danger = share((s.tb.dead || 0) + (s.tb.critical || 0), s.tb.total) + ' in danger';
-      return '<div class="map-box step-' + dangerStep(s) + '" data-i="' + b.i + '" tabindex="0" aria-label="' + s.name + ', ' + tb + ', ' + danger +
-        '" style="left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px"><div><b>' + s.name + '</b><span>' + tb + '</span><span>' + danger + '</span></div></div>';
+      return '<div class="map-box step-' + dangerStep(s) + '" data-i="' + esc(b.i) + '" tabindex="0" aria-label="' + esc(s.name) + ', ' + esc(tb) + ', ' + esc(danger) +
+        '" style="left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px"><div><b>' + esc(s.name) + '</b><span>' + esc(tb) + '</span><span>' + esc(danger) + '</span></div></div>';
     }).join('');
     /* a label that does not fit gets smaller type first, then loses lines from the bottom */
     map.querySelectorAll('.map-box > div').forEach(function(label) {
