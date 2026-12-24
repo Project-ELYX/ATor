@@ -74,7 +74,6 @@ class IndexerTests(unittest.TestCase):
                 self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 2)
                 self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
                 self.assertEqual(conn.execute("PRAGMA cache_size").fetchone()[0], -262144)
-                self.assertEqual(conn.execute("PRAGMA temp_store").fetchone()[0], 2)
                 self.assertEqual(conn.execute("PRAGMA busy_timeout").fetchone()[0], 5000)
             finally:
                 conn.close()
@@ -110,6 +109,16 @@ class IndexerTests(unittest.TestCase):
                     "SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_records_md5'"
                 ).fetchone()[0]
                 self.assertIn("WHERE md5 != ''", idx_sql)
+
+                plan = " ".join(
+                    str(r) for r in conn.execute(
+                        "EXPLAIN QUERY PLAN UPDATE records SET torrent=?, byte_start=? "
+                        "WHERE md5=? AND md5 != '' AND torrent IS NULL",
+                        ("t1.torrent", 0, "deadbeef"),
+                    ).fetchall()
+                )
+                self.assertIn("idx_records_md5", plan)
+                self.assertNotIn("SCAN records", plan)
 
                 # Second call with force=False skips already-done byteoffsets file
                 with mock.patch.object(build_index, "stream_zst_jsonl", side_effect=AssertionError("should skip")):

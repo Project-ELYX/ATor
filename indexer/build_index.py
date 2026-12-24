@@ -60,7 +60,6 @@ def create_db(db_path):
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA cache_size=-262144")  # 256 MiB page cache for bulk loads
-    conn.execute("PRAGMA temp_store=MEMORY")
     conn.execute("PRAGMA busy_timeout=5000")
     # Integer primary key: rows are appended in order. The old text key
     # (aacid) meant a random insert into a huge text index for every row.
@@ -353,7 +352,7 @@ def load_byte_offsets(metadata_dir, conn, force=False):
                     count += 1
                     if len(batch) >= 50000:
                         conn.executemany(
-                            "UPDATE records SET torrent=?, byte_start=? WHERE md5=? AND torrent IS NULL",
+                            "UPDATE records SET torrent=?, byte_start=? WHERE md5=? AND md5 != '' AND torrent IS NULL",
                             batch,
                         )
                         conn.commit()
@@ -367,7 +366,7 @@ def load_byte_offsets(metadata_dir, conn, force=False):
 
         if batch:
             conn.executemany(
-                "UPDATE records SET torrent=?, byte_start=? WHERE md5=? AND torrent IS NULL",
+                "UPDATE records SET torrent=?, byte_start=? WHERE md5=? AND md5 != '' AND torrent IS NULL",
                 batch,
             )
             conn.commit()
@@ -602,8 +601,12 @@ def main():
 
         if index_new_rows(conn) > 0:
             fts_updated = True
+        finalize_db(conn, optimize_fts=fts_updated and not failed)
     finally:
-        finalize_db(conn, optimize_fts=fts_updated)
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
 
     db_size = os.path.getsize(db_path)
     print(f"\nDone. Database: {db_path} ({db_size / 1e9:.1f} GB)")
