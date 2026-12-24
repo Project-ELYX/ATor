@@ -19,7 +19,7 @@
 
 ---
 
-Anna's Archive was taken down on December 16, 2026. Their servers were the primary seeder for most of the swarm: 25,386 torrents spanning 167 million files. Without coordination, the most endangered torrents die silently.
+Anna's Archive was taken down on December 16, 2026. Their servers were the primary seeder for most of the swarm: 25,391 active torrents (25,520 total hashes including 129 obsolete versions) spanning 207.85 million files. Without coordination, the most endangered torrents die silently.
 
 ATor tracks what's alive, what's dying, and what's already gone.
 
@@ -32,7 +32,7 @@ ATor tracks what's alive, what's dying, and what's already gone.
 | 🟡 Endangered (3-5 seeders) | 9,196 | — |
 | 🟢 Healthy (>5 seeders) | 2,606 | — |
 
-**86% of the swarm is at 5 seeders or fewer.** Data refreshes every 2 hours.
+**86% of the swarm was at 5 seeders or fewer** in the initial takedown snapshot (25,386 baseline torrents). Live counts refresh every 2 hours on the dashboard.
 
 ---
 
@@ -44,7 +44,7 @@ ATor has two faces: a **web dashboard** anyone can use in a browser, and **tools
 
 **[Open the dashboard →](https://Project-ELYX.github.io/ATor/)**
 
-Filter torrents by danger level, source library, and size. Copy magnet links with one click. The **Bulk Seed Generator** picks the most endangered torrents that fit your available disk space.
+Filter torrents by danger level, source library, and size. Copy magnet links with one click. The **Bulk Seed Generator** picks the most endangered torrents that fit your available disk space, **My Torrents** lets you upload `.torrent` files or paste hashes to hide what you already seed, and **Trends** (`docs/trends/`) tracks swarm health over time.
 
 ATor supplements the December 2026 catalog with 15 historical records. The scraper checks all 25,520 hashes. The dashboard counts 25,391 active torrents and lists 129 obsolete versions separately.
 
@@ -143,13 +143,12 @@ ATor/
 │   └── generate_json.py         # scrape CSV → dashboard JSON
 ├── torrentlist_combined.json    # master torrent list
 ├── .github/workflows/           # auto-scrape every 2h
-├── docs/                         # live dashboard (GitHub Pages)
-├── indexer/                     # book search index builder
-│   ├── build_index.py
-│   └── magnets_priorityorder.txt
-└── swarmwatch/                  # system tray seeder monitor
-    ├── swarmwatch.py
-    └── config.ini
+├── docs/                        # live dashboard, trends & search (GitHub Pages)
+│   ├── search/                  # book search UI
+│   └── trends/                  # swarm history & source health charts
+└── indexer/                     # book search index builder
+    ├── build_index.py
+    └── magnets_priorityorder.txt
 ```
 
 ## Contributing
