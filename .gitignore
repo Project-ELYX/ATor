@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+swarm_triage.json
+torrent_history.json
+history.jsonl
