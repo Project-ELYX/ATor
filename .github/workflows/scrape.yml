@@ -8,13 +8,19 @@ on:
   # Also allow manual trigger from the Actions tab (click "Run workflow")
   workflow_dispatch:
 
-# PERMISSIONS
-permissions:
-  contents: write
+# CONCURRENCY & PERMISSIONS
+concurrency:
+  group: scrape-data
+  cancel-in-progress: false
+
+permissions: {}
 
 jobs:
   scrape:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
 
     steps:
       # 1 - Check out
@@ -33,12 +39,38 @@ jobs:
         run: python3 scripts/scrape_swarm.py torrentlist_combined.json
         timeout-minutes: 15
 
-      # 4 - Fetch previous JSON from data branch so change tracking has the real last scrape
+      # 4 - Restore 3-day torrent history from Actions cache
+      - name: Restore torrent history cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: torrent_history.json
+          key: torrent-history-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            torrent-history-
+
+      # 5 - Fetch previous JSON from data branch so change tracking has the real last scrape
       - name: Fetch previous data for change tracking
+        id: prev-data
         run: |
-          git fetch origin data 2>/dev/null || true
-          git show origin/data:swarm_triage.json > swarm_triage.json 2>/dev/null || true
-          git show origin/data:torrent_history.json > torrent_history.json 2>/dev/null || true
+          set -euo pipefail
+          rc=0
+          git ls-remote --exit-code --heads origin data >/dev/null || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "data_exists=true" >> "$GITHUB_OUTPUT"
+            git fetch origin data
+            if git cat-file -e origin/data:swarm_triage.json 2>/dev/null; then
+              git show origin/data:swarm_triage.json > swarm_triage.json
+            fi
+            # One-time bootstrap fallback if cache missed on first run after migration
+            if [ ! -s torrent_history.json ] && git cat-file -e origin/data:torrent_history.json 2>/dev/null; then
+              git show origin/data:torrent_history.json > torrent_history.json
+            fi
+          elif [ "$rc" -eq 2 ]; then
+            echo "data_exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "git ls-remote failed with exit code $rc" >&2
+            exit "$rc"
+          fi
 
       # 5 - Regenerate the JSON; read CSV from num 4, carry forward prev_seeders from the existing JSON for change tracking, write fresh swarm_triage.json with updated stats and timestamp.
       - name: Generate JSON
@@ -81,23 +113,39 @@ jobs:
           print('Appended stats for', s.get('scrape_time', '?'), 'with', len(by_source), 'sources')
           PYEOF
 
-      # 7 - Commit and push the updated data. if there ARE changes, commit. If nothing changed, skip.
+      # 8 - Commit and push the updated data. if there ARE changes, commit. If nothing changed, skip.
       # Now pushes to seperate branch so they don't clutter main. Credits to the author of issue #4.
       - name: Commit updated data to data branch
+        env:
+          DATA_EXISTS: ${{ steps.prev-data.outputs.data_exists }}
         run: |
+          set -euo pipefail
           git config user.name "ATor Bot"
           git config user.email "ator-bot@users.noreply.github.com"
 
           mv swarm_triage.json swarm_triage.json.new
           mv swarm_triage.csv swarm_triage.csv.new
           mv history.jsonl history.jsonl.new
-          mv torrent_history.json torrent_history.json.new
+          if [ -f torrent_history.json ]; then
+            mv torrent_history.json torrent_history.json.keep
+          fi
 
-          git fetch origin data 2>/dev/null && git checkout data || git checkout --orphan data
+          if [ "$DATA_EXISTS" = "true" ]; then
+            git fetch origin data
+            git checkout -f -B data origin/data
+          else
+            git checkout --orphan data
+            git rm -rf --cached . >/dev/null 2>&1 || true
+          fi
+
+          # Stop tracking torrent_history.json on the data branch (persisted via Actions cache)
+          git rm -f --ignore-unmatch torrent_history.json >/dev/null 2>&1 || true
 
           mv swarm_triage.json.new swarm_triage.json
           mv swarm_triage.csv.new swarm_triage.csv
-          mv torrent_history.json.new torrent_history.json
+          if [ -f torrent_history.json.keep ]; then
+            mv torrent_history.json.keep torrent_history.json
+          fi
 
           # Append new history to existing (if any)
           if [ -f history.jsonl ]; then
@@ -107,7 +155,7 @@ jobs:
           fi
           rm -f history.jsonl.new
 
-          git add swarm_triage.json swarm_triage.csv history.jsonl torrent_history.json
+          git add swarm_triage.json swarm_triage.csv history.jsonl
           if ! git diff --cached --quiet; then
             git commit -m "auto-scrape: update swarm data $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             git push origin data
